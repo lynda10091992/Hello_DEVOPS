@@ -62,7 +62,7 @@
             evenement.preventDefault();
 
             const id = document.getElementById("identifiant").value;
-            const chemin = "/participants/" + encodeURIComponent(id);
+            const chemin = "/hello-devops/participants/" + encodeURIComponent(id);
 
             demande.textContent = "GET " + chemin;
             fiche.textContent = "Recherche en cours…";
