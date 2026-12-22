@@ -1,0 +1,36 @@
+controller:
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "1Gi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+
+  probes:
+    startupProbe:
+      failureThreshold: 120
+      periodSeconds: 10
+      timeoutSeconds: 5
+
+  nodeSelector:
+    kubernetes.io/hostname: devmaster
+
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  sidecars:
+    configAutoReload:
+      resources:
+        requests:
+          cpu: "50m"
+          memory: "50Mi"
+        limits:
+          cpu: "100m"
+          memory: "256Mi"
+
+persistence:
+  enabled: true
+  existingClaim: jenkins-pvc

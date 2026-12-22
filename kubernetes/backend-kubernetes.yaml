@@ -1,0 +1,312 @@
+# BACKEND : PostgreSQL, Hello DevOps, pgAdmin, Pushgateway, Node Exporter.
+# Secrets postgres-secret et pgadmin-secret requis.
+# PV locaux dedies : aucune copie automatique des donnees Docker.
+# Volume Tomcat historique non monte : aucun conteneur Tomcat actif.
+# API Participant : aucun conteneur distinct confirme.
+# Capacites provisoires ; verifier espace disque, permissions et SELinux.
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ''
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - backend
+  local:
+    path: /mnt/data/postgres
+  claimRef:
+    namespace: hello-devops
+    name: postgres-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: hello-devops
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: ''
+  volumeName: postgres-pv
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pgadmin-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ''
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - backend
+  local:
+    path: /mnt/data/pgadmin
+  claimRef:
+    namespace: hello-devops
+    name: pgadmin-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pgadmin-pvc
+  namespace: hello-devops
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: ''
+  volumeName: pgadmin-pv
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-deployment
+  namespace: hello-devops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: backend
+        zone: backend
+      containers:
+      - name: postgres
+        image: postgres:17
+        ports:
+        - containerPort: 5432
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+        envFrom:
+        - secretRef:
+            name: postgres-secret
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+          initialDelaySeconds: 5
+          periodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: postgres-pvc
+  strategy:
+    type: Recreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: hello-devops
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres
+  ports:
+  - port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-devops-deployment
+  namespace: hello-devops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hello-devops
+  template:
+    metadata:
+      labels:
+        app: hello-devops
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: backend
+        zone: backend
+      containers:
+      - name: hello-devops
+        image: zegrour/hello-devops:build-37
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: 1000m
+            memory: 1024Mi
+        env:
+        - name: POSTGRES_DB
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_DB
+        - name: SPRING_DATASOURCE_URL
+          value: jdbc:postgresql://postgres:5432/$(POSTGRES_DB)
+        - name: SPRING_DATASOURCE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_USER
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_PASSWORD
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-devops
+  namespace: hello-devops
+spec:
+  type: ClusterIP
+  selector:
+    app: hello-devops
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgadmin-deployment
+  namespace: hello-devops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pgadmin
+  template:
+    metadata:
+      labels:
+        app: pgadmin
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: backend
+        zone: backend
+      containers:
+      - name: pgadmin
+        image: dpage/pgadmin4:9
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/pgadmin
+        envFrom:
+        - secretRef:
+            name: pgadmin-secret
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: pgadmin-pvc
+      securityContext:
+        fsGroup: 5050
+  strategy:
+    type: Recreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgadmin
+  namespace: hello-devops
+spec:
+  type: ClusterIP
+  selector:
+    app: pgadmin
+  ports:
+  - port: 80
+    targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pushgateway-back-deployment
+  namespace: hello-devops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pushgateway-back
+  template:
+    metadata:
+      labels:
+        app: pushgateway-back
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: backend
+        zone: backend
+      containers:
+      - name: pushgateway-back
+        image: prom/pushgateway:latest
+        ports:
+        - containerPort: 9091
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pushgateway-back
+  namespace: hello-devops
+spec:
+  type: ClusterIP
+  selector:
+    app: pushgateway-back
+  ports:
+  - port: 9091
+    targetPort: 9091

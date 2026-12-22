@@ -1,0 +1,239 @@
+# ==========================================
+# NODE EXPORTER - LES TROIS NOEUDS
+# ==========================================
+
+nodeExporter:
+  enabled: true
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+
+  tolerations:
+    - operator: Exists
+
+# ==========================================
+# GRAFANA
+# ==========================================
+
+grafana:
+  deploymentStrategy:
+    type: Recreate
+  enabled: true
+
+  initChownData:
+    enabled: false
+
+  nodeSelector:
+    kubernetes.io/hostname: devmaster
+
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "128Mi"
+    limits:
+      cpu: "1000m"
+      memory: "512Mi"
+
+  startupProbe:
+    httpGet:
+      path: /api/health
+      port: 3000
+    failureThreshold: 60
+    periodSeconds: 10
+    timeoutSeconds: 5
+
+  persistence:
+    enabled: true
+    existingClaim: grafana-pvc
+
+  serviceMonitor:
+    enabled: true
+    interval: "60s"
+    scrapeTimeout: "30s"
+
+  sidecar:
+    resources:
+      requests:
+        cpu: "10m"
+        memory: "32Mi"
+      limits:
+        cpu: "50m"
+        memory: "128Mi"
+
+# ==========================================
+# ALERTMANAGER
+# ==========================================
+
+alertmanager:
+  enabled: true
+
+  alertmanagerSpec:
+    nodeSelector:
+      kubernetes.io/hostname: devmaster
+
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+
+    resources:
+      requests:
+        cpu: "25m"
+        memory: "64Mi"
+      limits:
+        cpu: "100m"
+        memory: "128Mi"
+
+# ==========================================
+# KUBE STATE METRICS
+# ==========================================
+
+kubeStateMetrics:
+  enabled: true
+
+kube-state-metrics:
+  nodeSelector:
+    kubernetes.io/hostname: devmaster
+
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  resources:
+    requests:
+      cpu: "25m"
+      memory: "64Mi"
+    limits:
+      cpu: "100m"
+      memory: "128Mi"
+
+# ==========================================
+# PROMETHEUS OPERATOR
+# ==========================================
+
+prometheusOperator:
+  enabled: true
+
+  nodeSelector:
+    kubernetes.io/hostname: devmaster
+
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "100m"
+      memory: "128Mi"
+
+  prometheusConfigReloader:
+    resources:
+      requests:
+        cpu: "10m"
+        memory: "32Mi"
+      limits:
+        cpu: "50m"
+        memory: "64Mi"
+
+  admissionWebhooks:
+    patch:
+      resources:
+        requests:
+          cpu: "10m"
+          memory: "32Mi"
+        limits:
+          cpu: "50m"
+          memory: "64Mi"
+
+# ==========================================
+# SUPERVISION DES COMPOSANTS KUBERNETES
+# ==========================================
+
+kubeApiServer:
+  enabled: true
+
+kubelet:
+  enabled: true
+
+kubeControllerManager:
+  enabled: true
+
+kubeScheduler:
+  enabled: true
+
+kubeEtcd:
+  enabled: true
+
+kubeProxy:
+  enabled: true
+
+coreDns:
+  enabled: true
+
+# ==========================================
+# PROMETHEUS
+# ==========================================
+
+prometheus:
+  enabled: true
+
+  prometheusSpec:
+    nodeSelector:
+      kubernetes.io/hostname: devmaster
+
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "512Mi"
+      limits:
+        cpu: "500m"
+        memory: "1Gi"
+
+    retention: "3d"
+    retentionSize: "1GB"
+
+    scrapeInterval: "60s"
+    evaluationInterval: "60s"
+
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: ""
+          volumeName: prometheus-pv
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
+
+    additionalScrapeConfigs:
+      - job_name: "pushgateway"
+        honor_labels: true
+        static_configs:
+          - targets:
+              - "pushgateway-back:9091"
+              - "pushgateway-front:9091"

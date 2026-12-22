@@ -1,0 +1,50 @@
+community:
+  enabled: true
+  buildNumber: "26.9.0.129388"
+
+image:
+  repository: sonarqube
+  tag: "26.9.0.129388-community"
+  pullPolicy: IfNotPresent
+
+jdbcOverwrite:
+  enabled: false
+
+persistence:
+  enabled: true
+  existingClaim: sonarqube-pvc
+
+nodeSelector:
+  kubernetes.io/hostname: devmaster
+
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+resources:
+  requests:
+    cpu: "400m"
+    memory: "2Gi"
+  limits:
+    cpu: "800m"
+    memory: "3Gi"
+monitoringPasscodeSecretName: "sonarqube-monitoring-secret"
+monitoringPasscodeSecretKey: "pass-key"
+initSysctl:
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "100m"
+      memory: "128Mi"
+
+initFs:
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "100m"
+      memory: "128Mi"
