@@ -1,6 +1,5 @@
-# FRONTEND : Nginx (configuration proposee), Pushgateway, Node Exporter.
-# Aucun volume de donnees Docker identifie sur ce worker.
-# Images standard : comparer avec les images Docker locales personnalisees.
+# FRONTEND : Nginx et Pushgateway.
+# Node Exporter est gere par le pack Helm de supervision.
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -11,6 +10,15 @@ data:
   default.conf: |
     server {
         listen 80;
+
+        location /hello-devops/ {
+            proxy_pass http://hello-devops:8080/;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
         location / {
             proxy_pass http://hello-devops:8080;
             proxy_set_header Host $host;
