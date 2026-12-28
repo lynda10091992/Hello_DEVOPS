@@ -3,6 +3,8 @@ pipeline {
         label 'jenkins-jenkins-agent'
     }
 
+    options { skipDefaultCheckout(true) }
+
     stages {
         stage('clone') {
             steps {
@@ -14,16 +16,20 @@ pipeline {
 
         stage('build') {
             steps {
-                sh 'cd Hello_DEVOPS && mvn compile'
+                container('maven') {
+                    sh 'cd Hello_DEVOPS && mvn -B clean compile'
+                }
             }
         }
 
         stage('Tests') {
             steps {
+                container('maven') {
                 dir('Hello_DEVOPS') {
                     // Exécute les tests et génère le rapport JaCoCo.
-                    sh 'mvn clean test'
+                    sh 'mvn -B test'
                     sh 'test -s target/site/jacoco/jacoco.xml'
+                }
                 }
             }
             post {
@@ -39,7 +45,9 @@ pipeline {
 
         stage('packaging') {
             steps {
-                sh 'cd Hello_DEVOPS && mvn package'
+                container('maven') {
+                    sh 'cd Hello_DEVOPS && mvn -B -DskipTests package'
+                }
             }
         }
 
@@ -82,6 +90,7 @@ pipeline {
         // Construction et publication de l'image sans Docker Engine grâce à Jib.
         stage('Construction et publication Jib') {
             steps {
+                container('maven') {
                 // Récupération des identifiants Docker Hub depuis Jenkins.
                 withCredentials([
                     usernamePassword(
@@ -102,6 +111,7 @@ pipeline {
                               jib:build
                         '''
                     }
+                }
                 }
             }
         }
