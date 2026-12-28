@@ -123,9 +123,8 @@ pipeline {
                         dir('Hello_DEVOPS') {
                             sh '''
                                 ansible-playbook \
-                                  -i ansible/inventory.ini \
+                                  -i localhost, \
                                   ansible/deploy-playbook.yml \
-                                  --limit backend \
                                   -e "image_tag=build-$BUILD_NUMBER"
                             '''
                         }

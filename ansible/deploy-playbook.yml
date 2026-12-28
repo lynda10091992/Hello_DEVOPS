@@ -1,216 +1,126 @@
 ---
-- name: Migrer PostgreSQL et deployer Hello_DEVOPS
-  hosts: backend
+- name: Deployer Hello_DEVOPS sur Kubernetes
+  hosts: localhost
+  connection: local
   gather_facts: false
 
   vars:
-    deployment_dir: /home/adm1/hello-devops
-    database_name: formation_devops
-    temporary_database: formation_devops_migration_tmp
-    database_user: appuser
-    postgres_container: backend-compose-postgres-1
+    k8s_namespace: hello-devops
+    deployment_name: hello-devops-deployment
+    container_name: hello-devops
+    image_repository: zegrour/hello-devops
+    postgres_selector: app=postgres
 
   tasks:
-    - name: Verifier le secret Jenkins
+
+    - name: Verifier le tag Docker Hub
       ansible.builtin.assert:
         that:
-          - lookup('env', 'POSTGRES_APP_PASSWORD') | length > 0
-        fail_msg: "Secret PostgreSQL manquant."
-      no_log: true
+          - image_tag is defined
+          - image_tag | length > 0
+        fail_msg: "Le tag Docker Hub est obligatoire."
 
-    - name: Verifier la sauvegarde sur Jenkins
-      ansible.builtin.stat:
-        path: /var/lib/jenkins/formation_devops.dump
-      delegate_to: localhost
-      become: false
-      register: sauvegarde
-
-    - name: Confirmer la sauvegarde
-      ansible.builtin.assert:
-        that:
-          - sauvegarde.stat.exists
-          - sauvegarde.stat.size > 0
-
-    - name: Creer le dossier de deploiement
-      ansible.builtin.file:
-        path: "{{ deployment_dir }}"
-        state: directory
-        mode: "0700"
-
-    - name: Copier Docker Compose
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../compose.yaml"
-        dest: "{{ deployment_dir }}/compose.yaml"
-        mode: "0644"
-
-    - name: Installer le secret PostgreSQL
-      become: true
-      ansible.builtin.copy:
-        content: "{{ lookup('env', 'POSTGRES_APP_PASSWORD') }}"
-        dest: "{{ deployment_dir }}/postgres-password.txt"
-        owner: adm1
-        mode: "0600"
-      no_log: true
-
-    - name: Verifier si formation_devops existe
-      become: true
+    - name: Rechercher le Pod PostgreSQL
       ansible.builtin.command:
         argv:
-          - docker
+          - kubectl
+          - get
+          - pods
+          - -n
+          - "{{ k8s_namespace }}"
+          - -l
+          - "{{ postgres_selector }}"
+          - -o
+          - jsonpath={.items[0].metadata.name}
+      register: postgres_pod
+      changed_when: false
+
+    - name: Attendre PostgreSQL
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - wait
+          - --for=condition=Ready
+          - "pod/{{ postgres_pod.stdout }}"
+          - -n
+          - "{{ k8s_namespace }}"
+          - --timeout=120s
+      changed_when: false
+
+    - name: Compter les participants PostgreSQL
+      ansible.builtin.command:
+        argv:
+          - kubectl
           - exec
-          - "{{ postgres_container }}"
-          - psql
-          - -U
-          - "{{ database_user }}"
-          - -d
+          - -n
+          - "{{ k8s_namespace }}"
+          - "{{ postgres_pod.stdout }}"
+          - -c
           - postgres
-          - -tAc
-          - "SELECT 1 FROM pg_database WHERE datname = '{{ database_name }}'"
-      register: database_check
+          - --
+          - sh
+          - -c
+          - 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT COUNT(*) FROM public.participant"'
+      register: participant_count
       changed_when: false
 
-    - name: Migrer la base uniquement si absente
-      when: database_check.stdout | trim != "1"
-      block:
-        - name: Verifier l'absence de la base temporaire
-          become: true
-          ansible.builtin.command:
-            argv:
-              - docker
-              - exec
-              - "{{ postgres_container }}"
-              - psql
-              - -U
-              - "{{ database_user }}"
-              - -d
-              - postgres
-              - -tAc
-              - "SELECT 1 FROM pg_database WHERE datname = '{{ temporary_database }}'"
-          register: temp_check
-          changed_when: false
-
-        - name: Bloquer si une ancienne migration existe
-          ansible.builtin.assert:
-            that:
-              - temp_check.stdout | trim != "1"
-            fail_msg: "Base temporaire existante. Verification manuelle necessaire."
-
-        - name: Transferer la sauvegarde sur Backend
-          ansible.builtin.copy:
-            src: /var/lib/jenkins/formation_devops.dump
-            dest: "{{ deployment_dir }}/formation_devops.dump"
-            mode: "0600"
-
-        - name: Copier la sauvegarde dans PostgreSQL
-          become: true
-          ansible.builtin.command:
-            argv:
-              - docker
-              - cp
-              - "{{ deployment_dir }}/formation_devops.dump"
-              - "{{ postgres_container }}:/tmp/formation_devops.dump"
-
-        - name: Creer la base temporaire
-          become: true
-          ansible.builtin.command:
-            argv:
-              - docker
-              - exec
-              - "{{ postgres_container }}"
-              - createdb
-              - -U
-              - "{{ database_user }}"
-              - -O
-              - "{{ database_user }}"
-              - "{{ temporary_database }}"
-
-        - name: Restaurer les donnees
-          become: true
-          ansible.builtin.command:
-            argv:
-              - docker
-              - exec
-              - "{{ postgres_container }}"
-              - pg_restore
-              - -U
-              - "{{ database_user }}"
-              - -d
-              - "{{ temporary_database }}"
-              - --no-owner
-              - --no-acl
-              - --exit-on-error
-              - /tmp/formation_devops.dump
-
-        - name: Verifier les participants restaures
-          become: true
-          ansible.builtin.command:
-            argv:
-              - docker
-              - exec
-              - "{{ postgres_container }}"
-              - psql
-              - -U
-              - "{{ database_user }}"
-              - -d
-              - "{{ temporary_database }}"
-              - -tAc
-              - "SELECT COUNT(*) FROM public.participant"
-          register: restored_count
-          changed_when: false
-
-        - name: Valider les 5 participants
-          ansible.builtin.assert:
-            that:
-              - restored_count.stdout | trim | int == 5
-            fail_msg: "Nombre de participants inattendu."
-
-        - name: Renommer la base temporaire
-          become: true
-          ansible.builtin.command:
-            argv:
-              - docker
-              - exec
-              - "{{ postgres_container }}"
-              - psql
-              - -U
-              - "{{ database_user }}"
-              - -d
-              - postgres
-              - -c
-              - "ALTER DATABASE {{ temporary_database }} RENAME TO {{ database_name }}"
-
-      rescue:
-        - name: Bloquer le deploiement si la migration echoue
-          ansible.builtin.fail:
-            msg: "Migration echouee. Verifier la base temporaire avant toute nouvelle tentative."
-
-    - name: Verifier la base finale
-      become: true
-      ansible.builtin.command:
-        argv:
-          - docker
-          - exec
-          - "{{ postgres_container }}"
-          - psql
-          - -U
-          - "{{ database_user }}"
-          - -d
-          - "{{ database_name }}"
-          - -tAc
-          - "SELECT COUNT(*) FROM public.participant"
-      register: participants
-      changed_when: false
-
-    - name: Confirmer les donnees
+    - name: Valider les cinq participants
       ansible.builtin.assert:
         that:
-          - participants.stdout | trim | int >= 5
-        fail_msg: "Verification des donnees echouee."
+          - participant_count.stdout | trim | int == 5
+        fail_msg: "Les cinq participants attendus ne sont pas présents."
 
-    - name: Deployer Hello_DEVOPS
-      become: true
+    - name: Definir la nouvelle image
+      ansible.builtin.set_fact:
+        new_image: "{{ image_repository }}:{{ image_tag }}"
+
+    - name: Mettre a jour l'image Hello_DEVOPS
       ansible.builtin.command:
-        cmd: docker compose up -d
-        chdir: "{{ deployment_dir }}"
-      environment:
-        IMAGE_TAG: "{{ image_tag | default('build-13') }}"
+        argv:
+          - kubectl
+          - set
+          - image
+          - "deployment/{{ deployment_name }}"
+          - "{{ container_name }}={{ new_image }}"
+          - -n
+          - "{{ k8s_namespace }}"
+      register: image_update
+
+    - name: Attendre le deploiement Kubernetes
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - rollout
+          - status
+          - "deployment/{{ deployment_name }}"
+          - -n
+          - "{{ k8s_namespace }}"
+          - --timeout=180s
+      changed_when: false
+
+    - name: Verifier la nouvelle image
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - get
+          - deployment
+          - "{{ deployment_name }}"
+          - -n
+          - "{{ k8s_namespace }}"
+          - -o
+          - jsonpath={.spec.template.spec.containers[0].image}
+      register: deployed_image
+      changed_when: false
+
+    - name: Confirmer le deploiement
+      ansible.builtin.assert:
+        that:
+          - deployed_image.stdout == new_image
+        fail_msg: "La nouvelle image n'est pas correctement déployée."
+
+    - name: Afficher le resultat
+      ansible.builtin.debug:
+        msg:
+          - "Déploiement Hello_DEVOPS réussi."
+          - "Image : {{ deployed_image.stdout }}"
+          - "Participants PostgreSQL : {{ participant_count.stdout | trim }}"
