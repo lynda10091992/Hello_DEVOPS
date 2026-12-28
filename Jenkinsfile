@@ -1,5 +1,7 @@
 pipeline {
-    agent any
+    agent {
+        label 'jenkins-jenkins-agent'
+    }
 
     stages {
         stage('clone') {
@@ -77,17 +79,10 @@ pipeline {
                 }
             }
         }
-
-        stage('Docker Build') {
+        // Construction et publication de l'image sans Docker Engine grâce à Jib.
+        stage('Construction et publication Jib') {
             steps {
-                dir('Hello_DEVOPS') {
-                    sh 'docker build -t hello-devops:ci .'
-                }
-            }
-        }
-
-        stage('Docker Push') {
-            steps {
+                // Récupération des identifiants Docker Hub depuis Jenkins.
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'dockerhub-credentials',
@@ -95,26 +90,25 @@ pipeline {
                         passwordVariable: 'DOCKERHUB_TOKEN'
                     )
                 ]) {
-                    sh '''
-                        set +x
-                        set -eu
+                    // Exécution de Jib dans le dossier contenant le pom.xml.
+                    dir('Hello_DEVOPS') {
+                        sh '''
+                            set +x
+                            set -eu
 
-                        export DOCKER_CONFIG="$(mktemp -d)"
-                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-
-                        printf '%s' "$DOCKERHUB_TOKEN" | docker login \
-                          --username "$DOCKERHUB_USER" --password-stdin
-
-                        IMAGE="$DOCKERHUB_USER/hello-devops:build-$BUILD_NUMBER"
-                        docker tag hello-devops:ci "$IMAGE"
-                        docker push "$IMAGE"
-                    '''
+                            # Construction et publication directe sur Docker Hub.
+                            mvn -B \
+                              -Dimage.tag=build-$BUILD_NUMBER \
+                              jib:build
+                        '''
+                    }
                 }
             }
         }
 
         stage('Déploiement backend') {
             steps {
+                container('ansible') {
                 sshagent(credentials: ['backend-ssh-key']) {
                     withCredentials([
                         string(
@@ -138,6 +132,7 @@ pipeline {
                     }
                 }
             }
+                }
         }
 
         stage('Affichage') {
