@@ -9,8 +9,10 @@ pipeline {
         stage('clone') {
             steps {
                 // Prépare le dossier de travail Jenkins.
-                deleteDir()
-                sh 'git clone --branch main https://github.com/lynda10091992/Hello_DEVOPS.git'
+                sh 'git config --global http.version HTTP/1.1'
+                retry(3) {
+                    checkout scm   // gardez votre ligne de clonage actuelle si elle est différente
+               }
             }
         }
 
