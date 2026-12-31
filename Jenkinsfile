@@ -19,7 +19,7 @@ pipeline {
         stage('build') {
             steps {
                 container('maven') {
-                    sh 'cd Hello_DEVOPS && mvn -B clean compile'
+                    sh 'mvn -B clean compile'
                 }
             }
         }
@@ -27,7 +27,7 @@ pipeline {
         stage('Tests') {
             steps {
                 container('maven') {
-                dir('Hello_DEVOPS') {
+                dir('.') {
                     // Exécute les tests et génère le rapport JaCoCo.
                     sh 'mvn -B test'
                     sh 'test -s target/site/jacoco/jacoco.xml'
@@ -36,9 +36,9 @@ pipeline {
             }
             post {
                 always {
-                    junit 'Hello_DEVOPS/target/surefire-reports/TEST-*.xml'
+                    junit 'target/surefire-reports/TEST-*.xml'
                     archiveArtifacts(
-                        artifacts: 'Hello_DEVOPS/target/site/jacoco/**',
+                        artifacts: 'target/site/jacoco/**',
                         allowEmptyArchive: true
                     )
                 }
@@ -48,7 +48,7 @@ pipeline {
         stage('packaging') {
             steps {
                 container('maven') {
-                    sh 'cd Hello_DEVOPS && mvn -B -DskipTests package'
+                    sh 'mvn -B -DskipTests package'
                 }
             }
         }
@@ -59,7 +59,6 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
                     withSonarQubeEnv('SonarQube') {
                         sh """
-                            cd Hello_DEVOPS
                             "${scannerHome}/bin/sonar-scanner"
                         """
                     }
@@ -102,7 +101,7 @@ pipeline {
                     )
                 ]) {
                     // Exécution de Jib dans le dossier contenant le pom.xml.
-                    dir('Hello_DEVOPS') {
+                    dir('.') {
                         sh '''
                             set +x
                             set -eu
@@ -132,7 +131,7 @@ pipeline {
                             variable: 'POSTGRES_APP_PASSWORD'
                         )
                     ]) {
-                        dir('Hello_DEVOPS') {
+                        dir('.') {
                             sh '''
                                 ansible-playbook \
                                   -i localhost, \
