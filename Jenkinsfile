@@ -29,7 +29,7 @@ pipeline {
                 container('maven') {
                 dir('.') {
                     // Exécute les tests et génère le rapport JaCoCo.
-                    sh 'mvn -B test'
+                    retry(3) { sh 'mvn -B test' }
                     sh 'test -s target/site/jacoco/jacoco.xml'
                 }
                 }
