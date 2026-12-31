@@ -19,7 +19,7 @@ pipeline {
         stage('build') {
             steps {
                 container('maven') {
-                    sh 'mvn -B clean compile'
+                    retry(3) { sh 'mvn -B clean compile' }
                 }
             }
         }
@@ -48,7 +48,7 @@ pipeline {
         stage('packaging') {
             steps {
                 container('maven') {
-                    sh 'mvn -B -DskipTests package'
+                    retry(3) { sh 'mvn -B -DskipTests package' }
                 }
             }
         }
