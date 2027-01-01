@@ -59,7 +59,7 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
                     withSonarQubeEnv('SonarQube') {
                         sh """
-                            "${scannerHome}/bin/sonar-scanner"
+                            "${scannerHome}/bin/sonar-scanner" -Dsonar.scanner.skipJreProvisioning=true
                         """
                     }
                 }
